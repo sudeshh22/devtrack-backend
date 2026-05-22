@@ -1,0 +1,88 @@
+version: "3.9"
+
+# ── DevTrack Full Stack ────────────────────────────────────────────────────────
+# Brings up: Spring Boot API + MySQL 8 + Redis 7
+#
+# Usage:
+#   docker-compose up -d          → start everything
+#   docker-compose logs -f app    → tail app logs
+#   docker-compose down -v        → stop and remove volumes
+
+services:
+
+  # ── Spring Boot API ──────────────────────────────────────────────────────────
+  app:
+    build: .
+    container_name: devtrack-api
+    ports:
+      - "8080:8080"
+    environment:
+      DB_USERNAME: devtrack
+      DB_PASSWORD: devtrack_pass
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_SECRET: "devtrack-super-secret-key-please-change-in-production-256bit"
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET}"
+      CORS_ORIGINS: "http://localhost:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - devtrack-net
+    restart: unless-stopped
+
+  # ── MySQL 8 ──────────────────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: devtrack-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: devtrack
+      MYSQL_USER: devtrack
+      MYSQL_PASSWORD: devtrack_pass
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "devtrack", "-pdevtrack_pass"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - devtrack-net
+    restart: unless-stopped
+
+  # ── Redis 7 ──────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: devtrack-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - devtrack-net
+    restart: unless-stopped
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+volumes:
+  mysql-data:
+    driver: local
+  redis-data:
+    driver: local
+
+# ── Network ───────────────────────────────────────────────────────────────────
+networks:
+  devtrack-net:
+    driver: bridge
